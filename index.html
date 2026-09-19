@@ -1,0 +1,693 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>실거래가 조회</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/pretendard@1.3.9/dist/web/static/pretendard.css" />
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f3f5f7;
+    --surface: #ffffff;
+    --surface-2: #eef1f4;
+    --border: #dde2e7;
+    --text: #10151d;
+    --text-muted: #5b6572;
+    --accent: #0f6d66;
+    --accent-ink: #ffffff;
+    --accent-soft: #e2f2f0;
+    --good: #227a4a;
+    --good-soft: #e2f3e7;
+    --warn: #a9720d;
+    --warn-soft: #faf1de;
+    --info: #3457d5;
+    --info-soft: #e8ecfc;
+    --bad: #b3402c;
+    --shadow: 0 1px 2px rgba(16, 21, 29, 0.04), 0 8px 24px rgba(16, 21, 29, 0.05);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #10141a;
+      --surface: #171d26;
+      --surface-2: #1e2530;
+      --border: #2a3340;
+      --text: #eef1f4;
+      --text-muted: #97a1ad;
+      --accent: #3fb3a8;
+      --accent-ink: #0a1512;
+      --accent-soft: #17332f;
+      --good: #4cbb7c;
+      --good-soft: #16301f;
+      --warn: #d8a441;
+      --warn-soft: #332a15;
+      --info: #8b9dff;
+      --info-soft: #1e2444;
+      --bad: #e2685a;
+      --shadow: 0 1px 2px rgba(0,0,0,0.3), 0 8px 24px rgba(0,0,0,0.35);
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: "Pretendard", -apple-system, "Malgun Gothic", sans-serif;
+    padding: 32px 20px 64px;
+    display: flex;
+    justify-content: center;
+  }
+  .app { width: 100%; max-width: 1040px; display: flex; flex-direction: column; gap: 20px; }
+
+  header.top { display: flex; flex-direction: column; gap: 4px; }
+  header.top h1 { font-size: 26px; font-weight: 800; letter-spacing: -0.02em; margin: 0; }
+  header.top p { margin: 0; color: var(--text-muted); font-size: 14px; }
+  header.top .source { margin-top: 6px; font-size: 12px; color: var(--text-muted); }
+  header.top .source a { color: var(--accent); }
+
+  .panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    box-shadow: var(--shadow);
+    padding: 20px;
+  }
+
+  form.search { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 14px; align-items: end; }
+
+  .field { display: flex; flex-direction: column; gap: 6px; }
+  .field label { font-size: 12px; font-weight: 600; color: var(--text-muted); letter-spacing: 0.02em; }
+  .field select, .field input {
+    font: inherit;
+    padding: 10px 12px;
+    border-radius: 9px;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    color: var(--text);
+  }
+  .field select:disabled { opacity: 0.5; }
+  .field select:focus, .field input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+  .deal-toggle { display: flex; gap: 6px; }
+  .deal-toggle button {
+    flex: 1; padding: 9px 8px; border-radius: 8px; border: 1px solid var(--border);
+    background: var(--surface-2); color: var(--text); font: inherit; font-weight: 600; cursor: pointer;
+  }
+  .deal-toggle button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+
+  .actions { grid-column: 1 / -1; display: flex; justify-content: flex-end; align-items: center; gap: 10px; }
+  button.submit {
+    padding: 11px 22px; border-radius: 9px; border: none; background: var(--accent); color: var(--accent-ink);
+    font: inherit; font-weight: 700; cursor: pointer;
+  }
+  button.submit:disabled { opacity: 0.55; cursor: progress; }
+
+  .status-line { font-size: 13px; color: var(--text-muted); min-height: 18px; }
+  .status-line.error { color: var(--bad); font-weight: 600; }
+
+  .summary { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+  @media (max-width: 640px) { .summary { grid-template-columns: repeat(2, 1fr); } }
+  .stat {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px;
+    display: flex; flex-direction: column; gap: 4px; box-shadow: var(--shadow);
+  }
+  .stat .label { font-size: 12px; color: var(--text-muted); font-weight: 600; }
+  .stat .value { font-size: 20px; font-weight: 800; font-variant-numeric: tabular-nums; }
+  .stat.accent .value { color: var(--accent); }
+
+  table.results { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+  table.results th, table.results td { padding: 10px 12px; text-align: left; border-bottom: 1px solid var(--border); }
+  table.results th { color: var(--text-muted); font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: 0.03em; }
+  table.results td.num { font-variant-numeric: tabular-nums; text-align: right; }
+  table.results tbody tr.clickable { cursor: pointer; }
+  table.results tbody tr.clickable:hover { background: var(--surface-2); }
+  table.results tbody tr.clickable td:first-child { color: var(--accent); font-weight: 600; }
+  .table-wrap { overflow-x: auto; }
+
+  .empty-state { padding: 40px 12px; text-align: center; color: var(--text-muted); }
+  .deal-badge {
+    display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700;
+    background: var(--accent-soft); color: var(--accent);
+  }
+  /* 중개거래/직거래(매매), 신규/갱신(전월세)를 한눈에 구분하기 위한 색상 */
+  .deal-badge.badge-direct { background: var(--warn-soft); color: var(--warn); }
+  .deal-badge.badge-new { background: var(--good-soft); color: var(--good); }
+  .deal-badge.badge-renew { background: var(--info-soft); color: var(--info); }
+  .hint { font-size: 12px; color: var(--text-muted); margin-top: -4px; }
+
+  /* 상세(이력) 화면 */
+  .detail-header { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .back-btn {
+    padding: 8px 14px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface-2);
+    color: var(--text); font: inherit; font-weight: 600; cursor: pointer;
+  }
+  .detail-title { font-size: 19px; font-weight: 800; }
+  .detail-sub { font-size: 13px; color: var(--text-muted); }
+
+  .detail-controls { display: flex; align-items: flex-end; gap: 14px; margin-left: auto; flex-wrap: wrap; }
+  .range-toggle { display: flex; gap: 6px; }
+  .range-toggle button {
+    padding: 8px 14px; border-radius: 8px; border: 1px solid var(--border);
+    background: var(--surface-2); color: var(--text); font: inherit; font-weight: 600; cursor: pointer;
+  }
+  .range-toggle button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+  .range-toggle button:disabled { opacity: 0.5; cursor: progress; }
+
+  .trend { display: flex; align-items: flex-end; gap: 4px; height: 90px; padding: 8px 4px 12px; overflow-x: auto; }
+  .trend .bar-col { flex: 0 0 auto; min-width: 20px; display: flex; flex-direction: column; align-items: center; gap: 6px; height: 100%; justify-content: flex-end; }
+  .trend .bar {
+    width: 100%; max-width: 28px; background: var(--accent); border-radius: 4px 4px 2px 2px;
+    min-height: 2px; position: relative;
+  }
+  .trend .bar[data-count="0"] { background: var(--border); }
+  .trend .bar-label { font-size: 10px; color: var(--text-muted); white-space: nowrap; }
+  .trend .bar:hover::after {
+    content: attr(data-tooltip);
+    position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%);
+    background: var(--text); color: var(--bg); font-size: 11px; padding: 3px 7px; border-radius: 6px;
+    white-space: nowrap; margin-bottom: 4px; font-weight: 600;
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="top">
+    <h1>실거래가 조회</h1>
+    <p>국토교통부 실거래가 신고 데이터 기반 · 지역을 좁혀 단지/건물을 찾고, 실거래 내역을 확인합니다.</p>
+    <div class="source">
+      출처: 공공데이터포털(data.go.kr) 국토교통부 실거래가 자료 · via
+      <a href="https://k-skill-proxy.nomadamas.org" target="_blank" rel="noopener">k-skill-proxy</a>
+    </div>
+  </header>
+
+  <!-- ===== 검색 화면 ===== -->
+  <div id="searchView">
+    <form class="panel search" id="searchForm" autocomplete="off">
+      <div class="field">
+        <label for="sidoSelect">도/시</label>
+        <select id="sidoSelect" required><option value="">선택</option></select>
+      </div>
+      <div class="field">
+        <label for="sggSelect">시/군/구</label>
+        <select id="sggSelect" required disabled><option value="">먼저 도/시 선택</option></select>
+      </div>
+      <div class="field" id="guField" hidden>
+        <label for="guSelect">구</label>
+        <select id="guSelect" required><option value="">선택</option></select>
+      </div>
+      <div class="field">
+        <label for="dongSelect">동 (선택)</label>
+        <select id="dongSelect" disabled><option value="">전체</option></select>
+      </div>
+
+      <div class="field">
+        <label for="assetType">자산 유형</label>
+        <select id="assetType">
+          <option value="apartment">아파트</option>
+          <option value="officetel">오피스텔</option>
+        </select>
+      </div>
+
+      <div class="actions">
+        <span class="status-line" id="statusLine"></span>
+        <button class="submit" id="submitBtn" type="submit">조회</button>
+      </div>
+    </form>
+
+    <section id="resultsSection" hidden style="margin-top: 20px;">
+      <p class="hint">목록에서 단지/건물을 선택하면 실거래 내역을 볼 수 있습니다.</p>
+      <div class="panel" style="padding: 0;">
+        <div class="table-wrap">
+          <table class="results" id="resultsTable">
+            <thead><tr><th>단지/건물명</th><th>동</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <div class="empty-state" id="emptyState" hidden>해당 조건에 맞는 단지/건물이 없습니다.</div>
+      </div>
+    </section>
+  </div>
+
+  <!-- ===== 상세(최근 1년 이력) 화면 ===== -->
+  <div id="detailView" hidden>
+    <div class="panel">
+      <div class="detail-header">
+        <button class="back-btn" id="backBtn" type="button">← 목록으로</button>
+        <div>
+          <div class="detail-title" id="detailTitle"></div>
+          <div class="detail-sub" id="detailSub"></div>
+        </div>
+        <div class="detail-controls">
+          <div class="field" style="margin: 0;">
+            <label>거래 유형</label>
+            <div class="deal-toggle" id="dealToggle2">
+              <button type="button" data-deal="trade" aria-pressed="true">매매</button>
+              <button type="button" data-deal="rent" aria-pressed="false">전월세</button>
+            </div>
+          </div>
+          <div class="field" style="margin: 0; min-width: 150px;">
+            <label for="areaSelect">전용면적</label>
+            <select id="areaSelect"><option value="">전체</option></select>
+          </div>
+          <div class="range-toggle" id="rangeToggle">
+            <button type="button" data-months="12" aria-pressed="true">최근 1년</button>
+            <button type="button" data-months="36" aria-pressed="false">최근 3년</button>
+            <button type="button" data-months="60" aria-pressed="false">최근 5년</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="summary" id="detailSummary" style="margin-top: 14px;"></div>
+
+    <div class="panel" style="margin-top: 14px;">
+      <div class="detail-sub" style="margin-bottom: 4px;" id="trendLabel">월별 거래 건수</div>
+      <div class="trend" id="trendChart"></div>
+    </div>
+
+    <div class="panel" style="margin-top: 14px; padding: 0;">
+      <div class="table-wrap">
+        <table class="results" id="detailTable">
+          <thead></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <div class="empty-state" id="detailEmpty" hidden>선택한 조건에 해당하는 거래 내역이 없습니다.</div>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  const sidoSelect = document.getElementById('sidoSelect');
+  const sggSelect = document.getElementById('sggSelect');
+  const guField = document.getElementById('guField');
+  const guSelect = document.getElementById('guSelect');
+  const dongSelect = document.getElementById('dongSelect');
+  const assetType = document.getElementById('assetType');
+  const statusLine = document.getElementById('statusLine');
+  const submitBtn = document.getElementById('submitBtn');
+  const form = document.getElementById('searchForm');
+  const resultsSection = document.getElementById('resultsSection');
+  const table = document.getElementById('resultsTable');
+  const emptyState = document.getElementById('emptyState');
+
+  const searchView = document.getElementById('searchView');
+  const detailView = document.getElementById('detailView');
+  const backBtn = document.getElementById('backBtn');
+  const detailTitle = document.getElementById('detailTitle');
+  const detailSub = document.getElementById('detailSub');
+  const detailSummary = document.getElementById('detailSummary');
+  const trendChart = document.getElementById('trendChart');
+  const trendLabel = document.getElementById('trendLabel');
+  const detailTable = document.getElementById('detailTable');
+  const detailEmpty = document.getElementById('detailEmpty');
+  const dealToggle2 = document.getElementById('dealToggle2');
+  const dealButtons2 = [...dealToggle2.querySelectorAll('button')];
+  const rangeToggle = document.getElementById('rangeToggle');
+  const rangeButtons = [...rangeToggle.querySelectorAll('button')];
+  const areaSelect = document.getElementById('areaSelect');
+
+  const RANGE_LABELS = { 12: '최근 1년', 36: '최근 3년', 60: '최근 5년' };
+
+  let sggGroups = new Map(); // name -> {type:'leaf', code} | {type:'group', children:[{code,name}]}
+  let lastQuery = null; // 목록 조회에 사용한 지역/자산유형 (상세 조회에 재사용)
+  let currentDetailItem = null; // 상세 화면에서 선택 중인 단지/건물 {name, district}
+  let currentDealType = 'trade'; // 상세 화면 자체 상태로 이동 (첫 화면에는 더 이상 없음)
+  let currentMonths = 12;
+  let currentHistoryData = null; // 서버가 내려준 (전용면적 필터 전) 원본 이력 데이터
+
+  function setStatus(msg, isError = false) {
+    statusLine.textContent = msg;
+    statusLine.classList.toggle('error', isError);
+  }
+
+  function fmt(v) {
+    if (v === undefined || v === null) return '—';
+    return typeof v === 'number' ? v.toLocaleString('ko-KR') : v;
+  }
+  function escapeHtml(str) {
+    return String(str).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+  function dealBadgeClass(value) {
+    return { '직거래': 'badge-direct', '신규': 'badge-new', '갱신': 'badge-renew' }[value] || '';
+  }
+
+  // ---------- 1) 도/시 로드 ----------
+  async function loadSido() {
+    try {
+      const res = await fetch('/api/sido');
+      const data = await res.json();
+      sidoSelect.innerHTML = '<option value="">선택</option>' +
+        data.results.map(r => `<option value="${r.code}">${escapeHtml(r.name)}</option>`).join('');
+    } catch (err) {
+      setStatus('시/도 목록을 불러오지 못했습니다.', true);
+    }
+  }
+  loadSido();
+
+  sidoSelect.addEventListener('change', async () => {
+    sggSelect.innerHTML = '<option value="">불러오는 중...</option>';
+    sggSelect.disabled = true;
+    guField.hidden = true;
+    resetDong();
+    if (!sidoSelect.value) {
+      sggSelect.innerHTML = '<option value="">먼저 도/시 선택</option>';
+      return;
+    }
+    try {
+      const res = await fetch(`/api/sgg?province_code=${sidoSelect.value}`);
+      const data = await res.json();
+      sggGroups = groupSgg(data.results);
+      const names = [...sggGroups.keys()];
+      sggSelect.innerHTML = '<option value="">선택</option>' +
+        names.map(n => `<option value="${escapeHtml(n)}">${escapeHtml(n)}</option>`).join('');
+      sggSelect.disabled = false;
+    } catch (err) {
+      sggSelect.innerHTML = '<option value="">불러오기 실패</option>';
+    }
+  });
+
+  // 경기도의 "고양시 덕양구" 처럼 "OO시 OO구" 형태는 시->구 2단계로 묶는다.
+  function groupSgg(rawList) {
+    const groups = new Map();
+    rawList.forEach(item => {
+      const parts = item.name.trim().split(/\s+/);
+      if (parts.length === 1) {
+        groups.set(item.name, { type: 'leaf', code: item.code });
+      } else {
+        const parent = parts[0];
+        const child = parts.slice(1).join(' ');
+        if (!groups.has(parent) || groups.get(parent).type !== 'group') {
+          groups.set(parent, { type: 'group', children: [] });
+        }
+        groups.get(parent).children.push({ code: item.code, name: child });
+      }
+    });
+    return groups;
+  }
+
+  sggSelect.addEventListener('change', () => {
+    resetDong();
+    const node = sggGroups.get(sggSelect.value);
+    if (!node) { guField.hidden = true; return; }
+    if (node.type === 'leaf') {
+      guField.hidden = true;
+      loadDong(node.code);
+    } else {
+      guField.hidden = false;
+      guSelect.innerHTML = '<option value="">선택</option>' +
+        node.children.map(c => `<option value="${c.code}">${escapeHtml(c.name)}</option>`).join('');
+    }
+  });
+
+  guSelect.addEventListener('change', () => {
+    resetDong();
+    if (guSelect.value) loadDong(guSelect.value);
+  });
+
+  function resetDong() {
+    dongSelect.innerHTML = '<option value="">전체</option>';
+    dongSelect.disabled = true;
+  }
+
+  async function loadDong(sggCode) {
+    try {
+      const res = await fetch(`/api/emd?sgg_code=${sggCode}`);
+      const data = await res.json();
+      dongSelect.innerHTML = '<option value="">전체</option>' +
+        data.results.map(r => `<option value="${escapeHtml(r.name)}">${escapeHtml(r.name)}</option>`).join('');
+      dongSelect.disabled = false;
+    } catch (err) {
+      // 동 목록은 부가 기능이므로 실패해도 조회 자체는 막지 않는다.
+    }
+  }
+
+  function currentLawdCd() {
+    if (!guField.hidden) return guSelect.value || null;
+    const node = sggGroups.get(sggSelect.value);
+    return node && node.type === 'leaf' ? node.code : null;
+  }
+
+  // ---------- 2) 조회: 선택 지역의 아파트/오피스텔 이름 목록 ----------
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const lawdCd = currentLawdCd();
+    if (!lawdCd) { setStatus('시/군/구(및 구)를 선택해주세요.', true); return; }
+
+    submitBtn.disabled = true;
+    setStatus('조회 중...');
+    try {
+      const params = new URLSearchParams({ asset_type: assetType.value, lawd_cd: lawdCd });
+      if (dongSelect.value) params.set('emd_nm', dongSelect.value);
+
+      const res = await fetch(`/api/complexes?${params.toString()}`);
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || '조회 실패');
+
+      lastQuery = { assetType: assetType.value, lawdCd };
+      renderComplexList(data.results || []);
+      setStatus(`조회 완료 · ${new Date().toLocaleTimeString('ko-KR')}`);
+    } catch (err) {
+      setStatus(err.message, true);
+      resultsSection.hidden = true;
+    } finally {
+      submitBtn.disabled = false;
+    }
+  });
+
+  function renderComplexList(results) {
+    resultsSection.hidden = false;
+    const tbody = table.querySelector('tbody');
+    tbody.innerHTML = results.map((r, i) => `
+      <tr class="clickable" data-i="${i}">
+        <td>${escapeHtml(r.name ?? '-')}</td>
+        <td>${escapeHtml(r.district ?? '-')}</td>
+      </tr>`).join('');
+    [...tbody.querySelectorAll('tr')].forEach((tr, i) => {
+      tr.addEventListener('click', () => openDetail(results[i]));
+    });
+
+    emptyState.hidden = results.length > 0;
+    table.style.display = results.length > 0 ? 'table' : 'none';
+  }
+
+  // ---------- 3) 상세 화면: 거래유형 / 전용면적 / 기간 ----------
+  // 첫 화면은 지역 안의 단지 "이름"만 찾아준다. 매매·전월세, 기간, 전용면적은 모두
+  // 이 화면 자체 상태로 다루고, 전용면적 선택지는 서버가 내려준(필터 전) 이력에 실제로
+  // 존재하는 면적 값으로 채운 뒤 클라이언트에서 즉시 필터링/재계산한다.
+  function openDetail(item) {
+    currentDetailItem = item;
+    currentDealType = 'trade';
+    currentMonths = 12;
+    searchView.hidden = true;
+    detailView.hidden = false;
+    detailTitle.textContent = item.name || '(이름 없음)';
+    dealButtons2.forEach(b => b.setAttribute('aria-pressed', String(b.dataset.deal === 'trade')));
+    rangeButtons.forEach(b => b.setAttribute('aria-pressed', String(b.dataset.months === '12')));
+    fetchHistory(null);
+  }
+
+  function currentYmd() {
+    const d = new Date();
+    return `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}`;
+  }
+
+  function currentSelectedArea() {
+    return areaSelect.value === '' ? null : parseFloat(areaSelect.value);
+  }
+
+  function populateAreaOptions(items, preferredArea) {
+    const distinct = [...new Set(items.map(it => it.area_m2).filter(v => typeof v === 'number'))].sort((a, b) => a - b);
+    areaSelect.innerHTML = '<option value="">전체</option>' +
+      distinct.map(a => `<option value="${a}">${a.toFixed(2)}㎡</option>`).join('');
+    const match = preferredArea != null ? distinct.find(a => Math.abs(a - preferredArea) < 0.01) : undefined;
+    areaSelect.value = match !== undefined ? String(match) : '';
+  }
+
+  async function fetchHistory(preferredArea) {
+    const item = currentDetailItem;
+    detailSub.textContent = '불러오는 중...';
+    dealButtons2.forEach(b => b.disabled = true);
+    rangeButtons.forEach(b => b.disabled = true);
+    areaSelect.disabled = true;
+    try {
+      const params = new URLSearchParams({
+        asset_type: lastQuery.assetType,
+        deal_type: currentDealType,
+        lawd_cd: lastQuery.lawdCd,
+        end_ymd: currentYmd(),
+        name: item.name,
+        district: item.district || '',
+        months: String(currentMonths),
+      });
+
+      const res = await fetch(`/api/history?${params.toString()}`);
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || '이력 조회 실패');
+      currentHistoryData = data;
+      populateAreaOptions(data.items || [], preferredArea);
+      renderFilteredDetail();
+    } catch (err) {
+      detailSub.textContent = err.message;
+    } finally {
+      dealButtons2.forEach(b => b.disabled = false);
+      rangeButtons.forEach(b => b.disabled = false);
+      areaSelect.disabled = false;
+    }
+  }
+
+  dealToggle2.addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-deal]');
+    if (!btn || !currentDetailItem) return;
+    dealButtons2.forEach(b => b.setAttribute('aria-pressed', String(b === btn)));
+    currentDealType = btn.dataset.deal;
+    // 매매/전월세는 가격 필드 구조 자체가 달라지므로 전용면적 선택은 초기화한다.
+    fetchHistory(null);
+  });
+
+  rangeToggle.addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-months]');
+    if (!btn || !currentDetailItem) return;
+    rangeButtons.forEach(b => b.setAttribute('aria-pressed', String(b === btn)));
+    currentMonths = Number(btn.dataset.months);
+    fetchHistory(currentSelectedArea());
+  });
+
+  areaSelect.addEventListener('change', renderFilteredDetail);
+
+  function median(sortedNums) {
+    if (!sortedNums.length) return null;
+    const mid = Math.floor(sortedNums.length / 2);
+    return sortedNums.length % 2 ? sortedNums[mid] : Math.round((sortedNums[mid - 1] + sortedNums[mid]) / 2);
+  }
+
+  function computeSummary(items, deal) {
+    if (!items.length) return { sample_count: 0 };
+    if (deal === 'trade') {
+      const prices = items.map(it => it.price_10k).filter(v => typeof v === 'number').sort((a, b) => a - b);
+      return {
+        sample_count: items.length,
+        median_price_10k: median(prices),
+        min_price_10k: prices.length ? prices[0] : null,
+        max_price_10k: prices.length ? prices[prices.length - 1] : null,
+      };
+    }
+    const deposits = items.map(it => it.deposit_10k).filter(v => typeof v === 'number').sort((a, b) => a - b);
+    const rents = items.map(it => it.monthly_rent_10k).filter(v => typeof v === 'number');
+    return {
+      sample_count: items.length,
+      median_deposit_10k: median(deposits),
+      min_deposit_10k: deposits.length ? deposits[0] : null,
+      monthly_rent_avg_10k: rents.length ? Math.round(rents.reduce((a, b) => a + b, 0) / rents.length) : null,
+    };
+  }
+
+  function monthKeyFromDate(dateStr) {
+    return dateStr && dateStr.length >= 7 ? dateStr.slice(0, 4) + dateStr.slice(5, 7) : null;
+  }
+
+  // 서버가 내려준 원본(전체 면적) 이력에서, 선택된 전용면적에 맞게 항목/월별건수/요약을 다시 계산한다.
+  function renderFilteredDetail() {
+    if (!currentHistoryData) return;
+    const areaValue = currentSelectedArea();
+    const allItems = currentHistoryData.items || [];
+    const items = areaValue == null
+      ? allItems
+      : allItems.filter(it => typeof it.area_m2 === 'number' && Math.abs(it.area_m2 - areaValue) < 0.01);
+    const bins = (currentHistoryData.monthly_counts || []).map(c => c.deal_ymd);
+    const monthly_counts = bins.map(ymd => ({
+      deal_ymd: ymd,
+      count: items.filter(it => monthKeyFromDate(it.deal_date) === ymd).length,
+    }));
+    renderDetail({
+      ...currentHistoryData,
+      items,
+      monthly_counts,
+      summary: computeSummary(items, currentDealType),
+    }, currentDealType);
+  }
+
+  function renderDetail(data, deal) {
+    const range = data.range || {};
+    const rangeLabel = RANGE_LABELS[data.months] || `최근 ${data.months}개월`;
+    detailSub.textContent = `${data.district ? data.district + ' · ' : ''}${fmtYmd(range.from)} ~ ${fmtYmd(range.to)} · ${rangeLabel} 실거래 내역`;
+
+    const s = data.summary || {};
+    const stats = deal === 'trade'
+      ? [
+          ['총 거래 건수', s.sample_count ?? 0, false],
+          ['중위 가격(만원)', fmt(s.median_price_10k), true],
+          ['최저(만원)', fmt(s.min_price_10k), false],
+          ['최고(만원)', fmt(s.max_price_10k), false],
+        ]
+      : [
+          ['총 거래 건수', s.sample_count ?? 0, false],
+          ['중위 보증금(만원)', fmt(s.median_deposit_10k), true],
+          ['평균 월세(만원)', fmt(s.monthly_rent_avg_10k), false],
+          ['최저 보증금(만원)', fmt(s.min_deposit_10k), false],
+        ];
+    detailSummary.innerHTML = stats.map(([label, value, accent]) => `
+      <div class="stat${accent ? ' accent' : ''}">
+        <span class="label">${label}</span><span class="value">${value ?? '—'}</span>
+      </div>`).join('');
+
+    trendLabel.textContent = `월별 거래 건수 (${rangeLabel})`;
+    const counts = data.monthly_counts || [];
+    const maxCount = Math.max(1, ...counts.map(c => c.count));
+    // 5년(60개월) 전체를 보여줄 때는 월 라벨이 너무 빽빽해지므로 1월만 라벨을 남긴다.
+    const showAllLabels = counts.length <= 12;
+    trendChart.innerHTML = counts.map(c => {
+      const pct = Math.round((c.count / maxCount) * 100);
+      const mm = c.deal_ymd.slice(4);
+      const yy = c.deal_ymd.slice(2, 4);
+      const label = showAllLabels ? `${mm}월` : (mm === '01' ? `${yy}년` : '');
+      return `<div class="bar-col">
+        <div class="bar" data-count="${c.count}" data-tooltip="${fmtYmd(c.deal_ymd)} · ${c.count}건" style="height:${c.count === 0 ? 2 : pct}%"></div>
+        <div class="bar-label">${label}</div>
+      </div>`;
+    }).join('');
+
+    const items = data.items || [];
+    const thead = detailTable.querySelector('thead');
+    const tbody = detailTable.querySelector('tbody');
+    if (deal === 'trade') {
+      thead.innerHTML = `<tr><th>동</th><th class="num">전용면적(㎡)</th><th class="num">층</th><th class="num">가격(만원)</th><th>계약일</th><th>거래유형</th></tr>`;
+      tbody.innerHTML = items.map(it => `
+        <tr>
+          <td>${escapeHtml(it.district ?? '-')}</td>
+          <td class="num">${fmt(it.area_m2)}</td>
+          <td class="num">${fmt(it.floor)}</td>
+          <td class="num">${fmt(it.price_10k)}</td>
+          <td>${escapeHtml(it.deal_date ?? '-')}</td>
+          <td><span class="deal-badge ${dealBadgeClass(it.deal_type)}">${escapeHtml(it.deal_type ?? '-')}</span></td>
+        </tr>`).join('');
+    } else {
+      thead.innerHTML = `<tr><th>동</th><th class="num">전용면적(㎡)</th><th class="num">보증금(만원)</th><th class="num">월세(만원)</th><th>계약일</th><th>거래유형</th></tr>`;
+      tbody.innerHTML = items.map(it => `
+        <tr>
+          <td>${escapeHtml(it.district ?? '-')}</td>
+          <td class="num">${fmt(it.area_m2)}</td>
+          <td class="num">${fmt(it.deposit_10k)}</td>
+          <td class="num">${fmt(it.monthly_rent_10k)}</td>
+          <td>${escapeHtml(it.deal_date ?? '-')}</td>
+          <td><span class="deal-badge ${dealBadgeClass(it.contract_type)}">${escapeHtml(it.contract_type ?? '-')}</span></td>
+        </tr>`).join('');
+    }
+    detailEmpty.hidden = items.length > 0;
+    detailTable.style.display = items.length > 0 ? 'table' : 'none';
+  }
+
+  function fmtYmd(ymd) {
+    if (!ymd || ymd.length !== 6) return ymd || '-';
+    return `${ymd.slice(0, 4)}-${ymd.slice(4)}`;
+  }
+
+  backBtn.addEventListener('click', () => {
+    detailView.hidden = true;
+    searchView.hidden = false;
+  });
+})();
+</script>
+</body>
+</html>
