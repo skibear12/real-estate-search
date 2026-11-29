@@ -13,6 +13,7 @@
     시작 명령 `python server.py` 만 지정하면 된다.
 """
 
+import http.cookiejar
 import json
 import os
 import time
@@ -55,17 +56,43 @@ def fetch_bytes(url: str, data: bytes | None = None, headers: dict | None = None
         return resp.status, resp.read()
 
 
+# MOLIT(rt.molit.go.kr)는 세션 쿠키 없이 바로 데이터 엔드포인트를 두드리면 봇 방지 로직에
+# 걸려 요청이 막힐 때가 있다(공식 스크립트도 먼저 랜딩 페이지를 받아 쿠키를 확보한다).
+# 이 서버 프로세스 전체가 쿠키 하나를 공유하는 opener를 두고, 첫 호출 때만 랜딩 페이지를 받는다.
+_molit_opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+_molit_session_ready = False
+
+
+def _molit_request(url: str, signgu_code: str, timeout: int = 15) -> bytes:
+    global _molit_session_ready
+    if not _molit_session_ready:
+        try:
+            landing_req = urllib.request.Request(MOLIT_LANDING, headers={"User-Agent": MOLIT_UA})
+            with _molit_opener.open(landing_req, timeout=timeout) as resp:
+                resp.read()
+        except Exception:
+            pass  # 세션 확보에 실패해도 본 요청은 일단 시도한다
+        _molit_session_ready = True
+
+    headers = {"User-Agent": MOLIT_UA, "Referer": MOLIT_LANDING, "Content-Type": "application/x-www-form-urlencoded"}
+    payload = urllib.parse.urlencode({"signguCode": signgu_code}).encode("ascii")
+    req = urllib.request.Request(url, data=payload, headers=headers, method="POST")
+    with _molit_opener.open(req, timeout=timeout) as resp:
+        return resp.read()
+
+
 def fetch_molit_list(signgu_code: str, cache_key: str) -> list:
     cached = _region_cache.get(cache_key)
     now = time.time()
     if cached and now - cached[0] < _REGION_CACHE_TTL:
         return json.loads(cached[1])
 
-    headers = {"User-Agent": MOLIT_UA, "Referer": MOLIT_LANDING, "Content-Type": "application/x-www-form-urlencoded"}
-    payload = urllib.parse.urlencode({"signguCode": signgu_code}).encode("ascii")
-    status, body = fetch_bytes(f"{MOLIT_BASE}/data/sgg.do" if len(signgu_code) == 2 else
-                                (f"{MOLIT_BASE}/data/emd.do" if len(signgu_code) == 5 else f"{MOLIT_BASE}/data/sido.do"),
-                                data=payload, headers=headers, timeout=15)
+    url = (
+        f"{MOLIT_BASE}/data/sgg.do" if len(signgu_code) == 2
+        else f"{MOLIT_BASE}/data/emd.do" if len(signgu_code) == 5
+        else f"{MOLIT_BASE}/data/sido.do"
+    )
+    body = _molit_request(url, signgu_code)
     data = json.loads(body)
     _region_cache[cache_key] = (now, body)
     return data
