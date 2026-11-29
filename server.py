@@ -37,6 +37,7 @@ STATIC_DIR = Path(__file__).parent
 ASSET_TYPES = {"apartment", "officetel"}
 DEAL_TYPES = {"trade", "rent"}
 HISTORY_MONTHS_CHOICES = {12, 36, 60}
+COMPLEXES_LOOKBACK_MONTHS = 6
 
 
 def current_ymd() -> str:
@@ -122,7 +123,9 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def _fetch_transactions_silent(self, asset_type, deal_type, lawd_cd, deal_ymd):
-        """서버 내부용: 예외를 삼키고 items 리스트만 반환 (이력 조회에서 사용)."""
+        """서버 내부용: 성공하면 items 리스트(빈 리스트 포함), 업스트림 호출 자체가
+        실패하면 None을 반환한다. None과 "정상 응답인데 거래가 없음"을 구분해야
+        "조건에 맞는 단지가 없음"과 "데이터 소스 장애"를 서로 다른 메시지로 보여줄 수 있다."""
         try:
             _status, body = fetch_bytes(
                 build_transaction_url(asset_type, deal_type, lawd_cd, deal_ymd),
@@ -131,7 +134,7 @@ class Handler(BaseHTTPRequestHandler):
             data = json.loads(body)
             return data.get("items", [])
         except Exception:
-            return []
+            return None
 
     def do_GET(self):
         parsed = urllib.parse.urlparse(self.path)
@@ -184,27 +187,44 @@ class Handler(BaseHTTPRequestHandler):
                 self._send_json(400, {"error": "lawd_cd는 5자리 숫자여야 합니다."})
                 return
 
-            # 이름 목록은 특정 거래월에 종속되지 않는 정보이므로, 매매+전월세를 함께 훑어서
-            # 최근 달에 신고분이 없으면(공휴일 등으로 드문 경우) 전월을 한 번 더 확인한다.
-            ymd = current_ymd()
+            # 이름 목록은 특정 거래월에 종속되지 않는 정보이므로, 매매+전월세를 함께 훑는다.
+            # 거래가 뜸한 단지/동(특히 오피스텔)는 월 1~2개만 봐서는 누락되므로,
+            # 최근 N개월을 모두 모아서 그 안에 한 번이라도 등장한 이름은 전부 포함한다.
+            target_months = [shift_ymd(current_ymd(), -i) for i in range(COMPLEXES_LOOKBACK_MONTHS)]
             seen: dict[tuple[str, str], bool] = {}
-            for _ in range(2):
-                for deal_type in DEAL_TYPES:
-                    for it in self._fetch_transactions_silent(asset_type, deal_type, lawd_cd, ymd):
+            any_success = False
+            with ThreadPoolExecutor(max_workers=12) as pool:
+                futures = [
+                    pool.submit(self._fetch_transactions_silent, asset_type, deal_type, lawd_cd, ymd)
+                    for ymd in target_months
+                    for deal_type in DEAL_TYPES
+                ]
+                for future in as_completed(futures):
+                    items = future.result()
+                    if items is None:
+                        continue
+                    any_success = True
+                    for it in items:
                         name = it.get("name")
                         district = it.get("district")
                         if not name or (emd_nm and district != emd_nm):
                             continue
                         seen[(name, district)] = True
-                if seen:
-                    break
-                ymd = shift_ymd(ymd, -1)
+
+            if not any_success:
+                self._send_json(502, {
+                    "error": "실거래가 데이터 소스(k-skill-proxy)에 연결할 수 없습니다. 잠시 후 다시 시도해주세요.",
+                })
+                return
 
             results = sorted(
                 ({"name": n, "district": d} for (n, d) in seen.keys()),
                 key=lambda r: (r["district"] or "", r["name"]),
             )
-            self._send_json(200, {"results": results, "reference_ymd": ymd})
+            self._send_json(200, {
+                "results": results,
+                "lookback_months": {"from": target_months[-1], "to": target_months[0]},
+            })
             return
 
         # ---- 특정 단지/건물의 최근 N개월 이력 ----
@@ -231,6 +251,7 @@ class Handler(BaseHTTPRequestHandler):
 
             target_months = [shift_ymd(end_ymd, -i) for i in range(months)]
             month_items: dict[str, list] = {}
+            any_success = False
             with ThreadPoolExecutor(max_workers=12) as pool:
                 future_map = {
                     pool.submit(self._fetch_transactions_silent, asset_type, deal_type, lawd_cd, ymd): ymd
@@ -239,8 +260,17 @@ class Handler(BaseHTTPRequestHandler):
                 for future in as_completed(future_map):
                     ymd = future_map[future]
                     items = future.result()
+                    if items is None:
+                        continue
+                    any_success = True
                     matched = [it for it in items if it.get("name") == name and (not district or it.get("district") == district)]
                     month_items[ymd] = matched
+
+            if not any_success:
+                self._send_json(502, {
+                    "error": "실거래가 데이터 소스(k-skill-proxy)에 연결할 수 없습니다. 잠시 후 다시 시도해주세요.",
+                })
+                return
 
             all_items = []
             monthly_counts = []
